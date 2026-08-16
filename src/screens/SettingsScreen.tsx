@@ -208,6 +208,19 @@ export default function SettingsScreen() {
             <View style={styles.divider} />
             <View style={styles.field}>
               <View style={styles.fieldLeft}>
+                <Text style={styles.fieldLabel}>Challenge on timer</Text>
+                <Text style={styles.fieldDesc}>Show the break challenge on the timer screen instead of a separate view</Text>
+              </View>
+              <Switch
+                value={settings.inlineChallenge}
+                onValueChange={(v) => { persist({ inlineChallenge: v }); }}
+                trackColor={{ false: '#DDD', true: '#FFCDD2' }}
+                thumbColor={settings.inlineChallenge ? '#E53935' : '#fff'}
+              />
+            </View>
+            <View style={styles.divider} />
+            <View style={styles.field}>
+              <View style={styles.fieldLeft}>
                 <Text style={styles.fieldLabel}>Diverse challenges</Text>
                 <Text style={styles.fieldDesc}>Bias next challenge toward a different group</Text>
               </View>

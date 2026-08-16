@@ -8,6 +8,7 @@ export interface Settings {
   persistentNotification: boolean;
   diverseGroups: boolean;
   insistentAlarm: boolean;
+  inlineChallenge: boolean;
 }
 
 export interface PomodoroState {
@@ -45,6 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
   persistentNotification: false,
   diverseGroups: true,
   insistentAlarm: false,
+  inlineChallenge: false,
 };
 
 export const DEFAULT_GROUPS: string[] = ['Fitness', 'Home'];

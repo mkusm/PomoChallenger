@@ -113,13 +113,23 @@ export default function TimerScreen() {
         lastGroupRef.current = challenge.group;
         saveLastGroup(challenge.group);
         recordChallengeShown(challenge.id);
-        setChallengeModalVisible(true);
+        // Inline mode renders the challenge on the timer screen itself instead of the modal.
+        if (!settingsRef.current.inlineChallenge) setChallengeModalVisible(true);
       }
     });
   }, [recordChallengeShown]);
 
-  const { sessionType, timeRemaining, isRunning, completedPomodoros, sessionDurationSeconds, start, pause, reset, skip, seekTo, scrubTo, stopAlarm } =
+  const { sessionType, timeRemaining, isRunning, completedPomodoros, sessionDurationSeconds, start, pause, reset, skip, seekTo, scrubTo, stopAlarm, goBack, canGoBack } =
     usePomodoro({ settings, onBreakStart: handleBreakStart });
+
+  // Undo the last transition; when it lands back on a break, re-surface the challenge the user
+  // missed (modal mode only — inline mode shows it on the timer screen automatically).
+  const handleBack = () => {
+    const restored = goBack();
+    if (restored && restored !== 'work' && !settingsRef.current.inlineChallenge && currentChallenge) {
+      setChallengeModalVisible(true);
+    }
+  };
 
   useEffect(() => {
     if (sessionType === 'work') setChallengeModalVisible(false);
@@ -169,6 +179,15 @@ export default function TimerScreen() {
         ))}
       </View>
 
+      {settings.inlineChallenge && sessionType !== 'work' && currentChallenge ? (
+        <TouchableOpacity style={styles.inlineChallenge} onPress={handleSkipChallenge}>
+          <Text style={styles.inlineChallengeEyebrow}>
+            Challenge{currentChallenge.group ? ` · ${currentChallenge.group}` : ''} · tap for another
+          </Text>
+          <Text style={styles.inlineChallengeText}>{currentChallenge.text}</Text>
+        </TouchableOpacity>
+      ) : null}
+
       <Slider
         style={styles.slider}
         minimumValue={1}
@@ -192,6 +211,11 @@ export default function TimerScreen() {
           </TouchableOpacity>
         )}
         <View style={styles.secondaryRow}>
+          {canGoBack && (
+            <TouchableOpacity style={styles.btnSecondary} onPress={handleBack}>
+              <Text style={styles.btnSecondaryText}>Back</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity style={styles.btnSecondary} onPress={reset}>
             <Text style={styles.btnSecondaryText}>Reset</Text>
           </TouchableOpacity>
@@ -265,6 +289,25 @@ const styles = StyleSheet.create({
   slider: {
     width: '100%',
     marginBottom: 24,
+  },
+  inlineChallenge: {
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    marginBottom: 24,
+  },
+  inlineChallengeEyebrow: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+    marginBottom: 6,
+  },
+  inlineChallengeText: {
+    color: '#fff',
+    fontSize: 24,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   pomodoroRow: {
     flexDirection: 'row',

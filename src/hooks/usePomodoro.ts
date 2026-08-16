@@ -49,6 +49,10 @@ interface UsePomodoroReturn {
   seekTo: (seconds: number) => void;
   scrubTo: (seconds: number) => void;
   stopAlarm: () => void;
+  // Undo the last session transition (missed break, accidental skip). Returns the restored
+  // session type, or null when there is nothing to go back to.
+  goBack: () => SessionType | null;
+  canGoBack: boolean;
 }
 
 function sessionDuration(type: SessionType, settings: Settings): number {
@@ -148,6 +152,10 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
   const [timeRemaining, setTimeRemaining] = useState<number>(sessionDuration('work', settings));
   const [isRunning, setIsRunning] = useState(false);
   const [completedPomodoros, setCompletedPomodoros] = useState(0);
+  const [canGoBack, setCanGoBack] = useState(false);
+
+  // Snapshot of the state before the last transition, so goBack() can undo it (depth 1).
+  const prevSessionRef = useRef<{ sessionType: SessionType; completedPomodoros: number } | null>(null);
 
   // endTime: the absolute timestamp when the current session ends
   const endTimeRef = useRef<number | null>(null);
@@ -212,6 +220,9 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
   const advanceSession = useCallback((notify: boolean = true) => {
     const current = sessionTypeRef.current;
     const completed = completedRef.current;
+    // Remember where we came from so the user can undo a missed/accidental transition.
+    prevSessionRef.current = { sessionType: current, completedPomodoros: completed };
+    setCanGoBack(true);
     const androidNative = Platform.OS === 'android' && !!NativeModules.AlarmSound;
     // overdueMs guards the iOS/Expo path only: if the app resumes long after the session ended,
     // skip the stale in-app sound. Android never plays from JS (the native side owns sound).
@@ -436,5 +447,29 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
   // Lets the session-end UI (break-challenge modal) end an insistent loop explicitly.
   const stopAlarm = useCallback(() => { stopInsistentAlarm(); }, []);
 
-  return { sessionType, timeRemaining, isRunning, completedPomodoros, sessionDurationSeconds: totalDuration, start, pause, reset, skip, seekTo, scrubTo, stopAlarm };
+  // Undo the last transition: restore the previous session type and pomodoro count (a fresh,
+  // paused session of that type). Covers both directions — back to a missed break (count is
+  // decremented since the work->break transition incremented it) and back to work after an
+  // unwanted break start.
+  const goBack = useCallback((): SessionType | null => {
+    const prev = prevSessionRef.current;
+    if (!prev) return null;
+    prevSessionRef.current = null;
+    setCanGoBack(false);
+    stopInsistentAlarm();
+    endTimeRef.current = null;
+    setIsRunning(false);
+    setSessionType(prev.sessionType);
+    setCompletedPomodoros(prev.completedPomodoros);
+    const dur = sessionDuration(prev.sessionType, settingsRef.current);
+    setTimeRemaining(dur);
+    if (settingsRef.current.persistentNotification) {
+      showIdleNotification(sessionCountdownLabel(prev.sessionType), formatDuration(dur), prev.sessionType !== 'work');
+    } else {
+      cancelCountdownNotification();
+    }
+    return prev.sessionType;
+  }, []);
+
+  return { sessionType, timeRemaining, isRunning, completedPomodoros, sessionDurationSeconds: totalDuration, start, pause, reset, skip, seekTo, scrubTo, stopAlarm, goBack, canGoBack };
 }
