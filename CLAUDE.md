@@ -97,6 +97,10 @@ Runs during `expo prebuild` (every EAS build). Reads Kotlin source files from `p
    - `kotlin.compiler.execution.strategy=in-process` — prevents WSL2 Kotlin daemon deadlock
    - `org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=2g` — required for in-process compilation
 
+### i18n (`src/i18n/index.ts`)
+
+English + Polish, selected by `Settings.language` (`'en' | 'pl'`, default `'en'`, picker in Settings). Flat key dictionaries — `en` defines the key set, `pl` is type-checked against it. All lookups take an explicit `lang` (threaded from each screen's settings state; `usePomodoro` reads `settingsRef.current.language` at call time). Native alarm strings (AlarmActivity headline + Dismiss, notification title/body, countdown label) are localized in JS and passed as intent extras at schedule time — Kotlin keeps English fallbacks only. Channel *names* are re-set (translated) on every startup; ids never change.
+
 ### Data flow
 
 Settings and challenges are persisted to AsyncStorage via `src/storage/storage.ts`. `TimerScreen` polls storage every second, guarded by JSON comparison so `setSettings`/`setChallenges` only fire when data actually changes (avoids unnecessary re-renders that would reset timer state).

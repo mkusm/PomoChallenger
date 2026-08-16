@@ -13,8 +13,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { loadChallenges, saveChallenges, loadGroups, saveGroups } from '../storage/storage';
-import { Challenge, CHALLENGE_TAGS, TAG_LABELS, TAG_COLORS, ChallengeTag } from '../types';
+import { loadChallenges, saveChallenges, loadGroups, saveGroups, loadSettings } from '../storage/storage';
+import { Challenge, CHALLENGE_TAGS, TAG_COLORS, ChallengeTag } from '../types';
+import { t, tagLabel, addToGroupTitle, deleteGroupTitle, deleteGroupDesc, Language } from '../i18n';
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -27,6 +28,7 @@ function InputModal({
   onChange,
   placeholder,
   confirmLabel,
+  cancelLabel,
   onConfirm,
   onCancel,
 }: {
@@ -36,6 +38,7 @@ function InputModal({
   onChange: (v: string) => void;
   placeholder: string;
   confirmLabel: string;
+  cancelLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -60,7 +63,7 @@ function InputModal({
             />
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.modalCancel} onPress={onCancel}>
-                <Text style={styles.modalCancelText}>Cancel</Text>
+                <Text style={styles.modalCancelText}>{cancelLabel}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.modalConfirm, !value.trim() && styles.modalConfirmDisabled]}
@@ -82,6 +85,7 @@ function EditChallengeModal({
   visible,
   name,
   tags,
+  lang,
   onChangeName,
   onToggleTag,
   onSave,
@@ -90,6 +94,7 @@ function EditChallengeModal({
   visible: boolean;
   name: string;
   tags: ChallengeTag[];
+  lang: Language;
   onChangeName: (v: string) => void;
   onToggleTag: (tag: ChallengeTag) => void;
   onSave: () => void;
@@ -103,17 +108,17 @@ function EditChallengeModal({
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Edit Challenge</Text>
+            <Text style={styles.modalTitle}>{t(lang, 'editChallenge')}</Text>
             <TextInput
               style={styles.modalInput}
               value={name}
               onChangeText={onChangeName}
-              placeholder="Challenge name..."
+              placeholder={t(lang, 'challengeNamePlaceholder')}
               placeholderTextColor="#aaa"
               autoFocus
               returnKeyType="done"
             />
-            <Text style={styles.tagSectionLabel}>Tags</Text>
+            <Text style={styles.tagSectionLabel}>{t(lang, 'tags')}</Text>
             <View style={styles.tagRow}>
               {CHALLENGE_TAGS.map((tag) => {
                 const active = tags.includes(tag);
@@ -124,7 +129,7 @@ function EditChallengeModal({
                     onPress={() => onToggleTag(tag)}
                   >
                     <Text style={[styles.tagPillText, active && styles.tagPillTextActive]}>
-                      {TAG_LABELS[tag]}
+                      {tagLabel(lang, tag)}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -132,14 +137,14 @@ function EditChallengeModal({
             </View>
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.modalCancel} onPress={onCancel}>
-                <Text style={styles.modalCancelText}>Cancel</Text>
+                <Text style={styles.modalCancelText}>{t(lang, 'cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.modalConfirm, !name.trim() && styles.modalConfirmDisabled]}
                 onPress={onSave}
                 disabled={!name.trim()}
               >
-                <Text style={styles.modalConfirmText}>Save</Text>
+                <Text style={styles.modalConfirmText}>{t(lang, 'save')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -152,6 +157,7 @@ function EditChallengeModal({
 export default function ChallengesScreen() {
   const [challenges, setChallenges] = useState<Challenge[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
+  const [lang, setLang] = useState<Language>('en');
 
   // Add-challenge modal state
   const [addingToGroup, setAddingToGroup] = useState<string | null>(null);
@@ -168,9 +174,10 @@ export default function ChallengesScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      Promise.all([loadChallenges(), loadGroups()]).then(([c, g]) => {
+      Promise.all([loadChallenges(), loadGroups(), loadSettings()]).then(([c, g, s]) => {
         setChallenges(c);
         setGroups(g);
+        setLang(s.language);
       });
     }, [])
   );
@@ -194,9 +201,9 @@ export default function ChallengesScreen() {
   };
 
   const deleteChallenge = (id: string, text: string) => {
-    Alert.alert('Delete challenge?', text, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => persistChallenges(challenges.filter((c) => c.id !== id)) },
+    Alert.alert(t(lang, 'deleteChallengeTitle'), text, [
+      { text: t(lang, 'cancel'), style: 'cancel' },
+      { text: t(lang, 'delete'), style: 'destructive', onPress: () => persistChallenges(challenges.filter((c) => c.id !== id)) },
     ]);
   };
 
@@ -235,12 +242,12 @@ export default function ChallengesScreen() {
   const deleteGroup = (group: string) => {
     const count = challenges.filter((c) => c.group === group).length;
     Alert.alert(
-      `Delete "${group}"?`,
-      count > 0 ? `This will also delete ${count} challenge${count > 1 ? 's' : ''} in this group.` : 'This group is empty.',
+      deleteGroupTitle(lang, group),
+      count > 0 ? deleteGroupDesc(lang, count) : t(lang, 'emptyGroup'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t(lang, 'cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: t(lang, 'delete'),
           style: 'destructive',
           onPress: () => {
             persistGroups(groups.filter((g) => g !== group));
@@ -268,9 +275,9 @@ export default function ChallengesScreen() {
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <View style={styles.inner}>
         <View style={styles.header}>
-          <Text style={styles.heading}>Break Challenges</Text>
+          <Text style={styles.heading}>{t(lang, 'breakChallenges')}</Text>
           <TouchableOpacity style={styles.addGroupBtn} onPress={() => setGroupModalVisible(true)}>
-            <Text style={styles.addGroupBtnText}>+ Group</Text>
+            <Text style={styles.addGroupBtnText}>{t(lang, 'addGroupBtn')}</Text>
           </TouchableOpacity>
         </View>
 
@@ -284,7 +291,7 @@ export default function ChallengesScreen() {
               <View style={styles.sectionActions}>
                 <Text style={styles.sectionCount}>{data.length}</Text>
                 <TouchableOpacity onPress={() => setAddingToGroup(group)} style={styles.sectionAddBtn}>
-                  <Text style={styles.sectionAddBtnText}>+ Add</Text>
+                  <Text style={styles.sectionAddBtnText}>{t(lang, 'addBtn')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => deleteGroup(group)} style={styles.sectionDeleteBtn}>
                   <Text style={styles.sectionDeleteBtnText}>✕</Text>
@@ -307,7 +314,7 @@ export default function ChallengesScreen() {
                         key={tag}
                         style={[styles.rowTagPill, { backgroundColor: TAG_COLORS[tag] }]}
                       >
-                        <Text style={styles.rowTagText}>{TAG_LABELS[tag]}</Text>
+                        <Text style={styles.rowTagText}>{tagLabel(lang, tag)}</Text>
                       </View>
                     ))}
                   </View>
@@ -321,34 +328,36 @@ export default function ChallengesScreen() {
           renderSectionFooter={({ section: { data } }) =>
             data.length === 0 ? (
               <View style={styles.emptySection}>
-                <Text style={styles.emptySectionText}>No challenges yet</Text>
+                <Text style={styles.emptySectionText}>{t(lang, 'noChallengesYet')}</Text>
               </View>
             ) : null
           }
           ListEmptyComponent={
-            <Text style={styles.empty}>No groups yet. Tap "+ Group" to create one.</Text>
+            <Text style={styles.empty}>{t(lang, 'noGroupsYet')}</Text>
           }
         />
       </View>
 
       <InputModal
         visible={!!addingToGroup}
-        title={`Add to ${addingToGroup}`}
+        title={addToGroupTitle(lang, addingToGroup ?? '')}
         value={challengeInput}
         onChange={setChallengeInput}
-        placeholder="What's the challenge?"
-        confirmLabel="Add"
+        placeholder={t(lang, 'challengePlaceholder')}
+        confirmLabel={t(lang, 'add')}
+        cancelLabel={t(lang, 'cancel')}
         onConfirm={addChallenge}
         onCancel={() => { setAddingToGroup(null); setChallengeInput(''); }}
       />
 
       <InputModal
         visible={groupModalVisible}
-        title="New Group"
+        title={t(lang, 'newGroup')}
         value={groupInput}
         onChange={setGroupInput}
-        placeholder="Group name..."
-        confirmLabel="Create"
+        placeholder={t(lang, 'groupNamePlaceholder')}
+        confirmLabel={t(lang, 'create')}
+        cancelLabel={t(lang, 'cancel')}
         onConfirm={addGroup}
         onCancel={() => { setGroupModalVisible(false); setGroupInput(''); }}
       />
@@ -357,6 +366,7 @@ export default function ChallengesScreen() {
         visible={!!editingChallenge}
         name={editText}
         tags={editTags}
+        lang={lang}
         onChangeName={setEditText}
         onToggleTag={toggleEditTag}
         onSave={saveEdit}

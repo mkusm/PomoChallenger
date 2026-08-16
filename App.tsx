@@ -4,6 +4,8 @@ import { NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
 import AppNavigator from './src/navigation/AppNavigator';
+import { loadSettings } from './src/storage/storage';
+import { t } from './src/i18n';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -29,13 +31,14 @@ async function checkFullScreenIntent(delay = 0) {
   const granted: boolean = await FullScreenIntent.isGranted();
   if (!granted) {
     fullScreenIntentPrompted = true;
+    const lang = (await loadSettings()).language;
     Alert.alert(
-      'Allow full-screen alerts',
-      'To wake the screen when your timer ends, grant Pomo permission to show full-screen notifications.',
+      t(lang, 'fsiTitle'),
+      t(lang, 'fsiBody'),
       [
-        { text: 'Not now', style: 'cancel' },
+        { text: t(lang, 'fsiNotNow'), style: 'cancel' },
         {
-          text: 'Open Settings',
+          text: t(lang, 'fsiOpenSettings'),
           onPress: () => {
             fullScreenIntentPrompted = false;
             FullScreenIntent.openSettings();
@@ -53,6 +56,9 @@ async function setup() {
   }
 
   if (Platform.OS === 'android') {
+    // Channel *names* (shown in system settings) follow the language setting — channel ids and
+    // sound/importance are frozen after creation, but names update on every re-set.
+    const lang = (await loadSettings()).language;
     // audioAttributes usage=4 (ALARM) makes Android route sound through alarm volume stream
     const alarmAudioAttributes = {
       usage: 4,        // AndroidAudioUsage.ALARM
@@ -60,7 +66,7 @@ async function setup() {
       flags: { enforceAudibility: true, requestHardwareAudioVideoSynchronization: false },
     };
     await Notifications.setNotificationChannelAsync(CHANNEL_WORK, {
-      name: 'Work session end',
+      name: t(lang, 'channelWorkName'),
       importance: Notifications.AndroidImportance.MAX,
       sound: 'ding2.wav',
       vibrationPattern: [0, 300],
@@ -70,7 +76,7 @@ async function setup() {
       audioAttributes: alarmAudioAttributes,
     });
     await Notifications.setNotificationChannelAsync(CHANNEL_BREAK, {
-      name: 'Break end',
+      name: t(lang, 'channelBreakName'),
       importance: Notifications.AndroidImportance.MAX,
       sound: 'ding.wav',
       vibrationPattern: [0, 300],

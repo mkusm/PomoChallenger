@@ -150,7 +150,10 @@ class AlarmSoundModule(private val ctx: ReactApplicationContext) : ReactContextB
   // Schedule AlarmService via setAlarmClock() — uses getForegroundService() so the service
   // can start AlarmActivity even when the app is in the background (Android 10+ restriction bypass)
   @ReactMethod
-  fun scheduleAlarm(triggerAtMs: Double, title: String, body: String, sound: String, isBreak: Boolean, insistent: Boolean) {
+  fun scheduleAlarm(
+    triggerAtMs: Double, title: String, body: String, sound: String, isBreak: Boolean,
+    insistent: Boolean, headline: String, dismissLabel: String,
+  ) {
     try {
       val intent = Intent(ctx, AlarmService::class.java).apply {
         putExtra("title", title)
@@ -158,6 +161,10 @@ class AlarmSoundModule(private val ctx: ReactApplicationContext) : ReactContextB
         putExtra("sound", sound)
         putExtra("isBreak", isBreak)
         putExtra("insistent", insistent)
+        // Localized AlarmActivity strings, snapshotted at schedule time like everything else —
+        // the native side has no access to the JS language setting at fire time.
+        putExtra("headline", headline)
+        putExtra("dismissLabel", dismissLabel)
       }
       val pi = if (Build.VERSION.SDK_INT >= 26) {
         PendingIntent.getForegroundService(

@@ -12,8 +12,9 @@ import { useFocusEffect } from '@react-navigation/native';
 import Slider from '@react-native-community/slider';
 import { usePomodoro } from '../hooks/usePomodoro';
 import { loadSettings, loadChallenges, loadLastGroup, saveLastGroup, loadChallengeDates, saveChallengeDates, loadRecentChallengeIds, saveRecentChallengeIds, STORAGE_CHANGED_EVENT } from '../storage/storage';
-import { Settings, SessionType, DEFAULT_SETTINGS, Challenge, TAG_LABELS } from '../types';
+import { Settings, SessionType, DEFAULT_SETTINGS, Challenge } from '../types';
 import { pickChallenge } from '../logic/pickChallenge';
+import { t, sessionLabel, tagLabel } from '../i18n';
 
 function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60).toString().padStart(2, '0');
@@ -25,12 +26,6 @@ const SESSION_COLORS: Record<SessionType, string> = {
   work: '#E53935',
   shortBreak: '#43A047',
   longBreak: '#1E88E5',
-};
-
-const SESSION_LABELS: Record<SessionType, string> = {
-  work: 'Focus',
-  shortBreak: 'Short Break',
-  longBreak: 'Long Break',
 };
 
 const RECENT_LIMIT = 3;
@@ -156,6 +151,7 @@ export default function TimerScreen() {
   };
 
   const color = SESSION_COLORS[sessionType];
+  const lang = settings.language;
   // The slider runs forward (elapsed) while the timer counts down, so value and remaining
   // are mirror images around the session duration.
   const sliderToRemaining = (v: number) => sessionDurationSeconds - v + 1;
@@ -163,7 +159,7 @@ export default function TimerScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: color }]}>
-      <Text style={styles.sessionLabel}>{SESSION_LABELS[sessionType]}</Text>
+      <Text style={styles.sessionLabel}>{sessionLabel(lang, sessionType)}</Text>
 
       <Text style={styles.timer}>{formatTime(timeRemaining)}</Text>
 
@@ -182,7 +178,7 @@ export default function TimerScreen() {
       {settings.inlineChallenge && sessionType !== 'work' && currentChallenge ? (
         <TouchableOpacity style={styles.inlineChallenge} onPress={handleSkipChallenge}>
           <Text style={styles.inlineChallengeEyebrow}>
-            Challenge{currentChallenge.group ? ` · ${currentChallenge.group}` : ''} · tap for another
+            {t(lang, 'challenge')}{currentChallenge.group ? ` · ${currentChallenge.group}` : ''} · {t(lang, 'tapForAnother')}
           </Text>
           <Text style={styles.inlineChallengeText}>{currentChallenge.text}</Text>
         </TouchableOpacity>
@@ -203,24 +199,24 @@ export default function TimerScreen() {
       <View style={styles.controls}>
         {!isRunning ? (
           <TouchableOpacity style={styles.btnPrimary} onPress={start}>
-            <Text style={styles.btnPrimaryText}>Start</Text>
+            <Text style={styles.btnPrimaryText}>{t(lang, 'start')}</Text>
           </TouchableOpacity>
         ) : (
           <TouchableOpacity style={styles.btnPrimary} onPress={pause}>
-            <Text style={styles.btnPrimaryText}>Pause</Text>
+            <Text style={styles.btnPrimaryText}>{t(lang, 'pause')}</Text>
           </TouchableOpacity>
         )}
         <View style={styles.secondaryRow}>
           {canGoBack && (
             <TouchableOpacity style={styles.btnSecondary} onPress={handleBack}>
-              <Text style={styles.btnSecondaryText}>Back</Text>
+              <Text style={styles.btnSecondaryText}>{t(lang, 'back')}</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity style={styles.btnSecondary} onPress={reset}>
-            <Text style={styles.btnSecondaryText}>Reset</Text>
+            <Text style={styles.btnSecondaryText}>{t(lang, 'reset')}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.btnSecondary} onPress={skip}>
-            <Text style={styles.btnSecondaryText}>Skip</Text>
+            <Text style={styles.btnSecondaryText}>{t(lang, 'skip')}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -228,7 +224,7 @@ export default function TimerScreen() {
       <Modal visible={challengeModalVisible} animationType="fade" statusBarTranslucent>
         <SafeAreaView style={[styles.challengeScreen, { backgroundColor: color }]}>
           <View style={styles.challengeTop}>
-            <Text style={styles.challengeEyebrow}>Break Challenge</Text>
+            <Text style={styles.challengeEyebrow}>{t(lang, 'breakChallenge')}</Text>
             {currentChallenge?.group ? (
               <Text style={styles.challengeGroup}>{currentChallenge.group}</Text>
             ) : null}
@@ -236,7 +232,7 @@ export default function TimerScreen() {
               <View style={styles.challengeTagRow}>
                 {(currentChallenge?.tags ?? []).map((tag) => (
                   <View key={tag} style={[styles.challengeTagPill, { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
-                    <Text style={styles.challengeTagText}>{TAG_LABELS[tag]}</Text>
+                    <Text style={styles.challengeTagText}>{tagLabel(lang, tag)}</Text>
                   </View>
                 ))}
               </View>
@@ -248,13 +244,13 @@ export default function TimerScreen() {
               style={styles.challengeDoneBtn}
               onPress={() => { stopAlarm(); setChallengeModalVisible(false); }}
             >
-              <Text style={styles.challengeDoneBtnText}>Done</Text>
+              <Text style={styles.challengeDoneBtnText}>{t(lang, 'done')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.challengeSkipBtn}
               onPress={handleSkipChallenge}
             >
-              <Text style={styles.challengeSkipBtnText}>Try a different one</Text>
+              <Text style={styles.challengeSkipBtnText}>{t(lang, 'tryDifferent')}</Text>
             </TouchableOpacity>
             <Text style={styles.challengeTimer}>{formatTime(timeRemaining)}</Text>
           </View>

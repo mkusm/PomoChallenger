@@ -81,8 +81,10 @@ class AlarmActivity : Activity() {
     })
 
     // ── Title ────────────────────────────────────────────────────────────────
+    // Localized by JS at schedule time; English fallback if the extra is missing.
     root.addView(TextView(this).apply {
-      text = if (isBreak) "Break over!" else "Focus session done!"
+      text = intent.getStringExtra("headline")
+        ?: if (isBreak) "Break over!" else "Focus session done!"
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
       setTextColor(Color.WHITE)
       typeface = Typeface.DEFAULT_BOLD
@@ -95,7 +97,7 @@ class AlarmActivity : Activity() {
     // ── Dismiss button (insistent mode only) — white pill like the Timer screen's ──
     if (insistent) {
       root.addView(TextView(this).apply {
-        text = "Dismiss"
+        text = intent.getStringExtra("dismissLabel") ?: "Dismiss"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
         setTextColor(Color.parseColor("#333333"))
         typeface = Typeface.DEFAULT_BOLD

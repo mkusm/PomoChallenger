@@ -72,6 +72,8 @@ class AlarmService : Service() {
     val sound = intent?.getStringExtra("sound") ?: if (isBreak) "ding.wav" else "ding2.wav"
     // Snapshotted at schedule time by JS — the JS engine may be frozen when this fires.
     val insistent = intent?.getBooleanExtra("insistent", false) ?: false
+    val headline = intent?.getStringExtra("headline")
+    val dismissLabel = intent?.getStringExtra("dismissLabel")
 
     // AlarmService is the single end-of-session sound authority on Android; JS never plays (see
     // usePomodoro). This removes the JS-vs-native double-sound race: the countdown foreground-
@@ -140,6 +142,8 @@ class AlarmService : Service() {
         putExtra("sound", sound)
         putExtra("skipSound", !useFsiPath)
         putExtra("insistent", insistent)
+        putExtra("headline", headline)
+        putExtra("dismissLabel", dismissLabel)
       },
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )

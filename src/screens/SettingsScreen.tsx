@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { loadSettings, saveSettings, saveChallenges, saveGroups, clearChallengeHistory } from '../storage/storage';
 import { Settings, DEFAULT_SETTINGS, DEFAULT_CHALLENGES, DEFAULT_GROUPS } from '../types';
+import { t, Language } from '../i18n';
 import Constants from 'expo-constants';
 
 function parseMinutes(v: string, fallback: number): number {
@@ -28,9 +29,10 @@ interface DurationFieldProps {
   onChange: (v: string) => void;
   onCommit: (v: string) => void;
   description: string;
+  unit: string;
 }
 
-function DurationField({ label, value, onChange, onCommit, description }: DurationFieldProps) {
+function DurationField({ label, value, onChange, onCommit, description, unit }: DurationFieldProps) {
   return (
     <View style={styles.field}>
       <View style={styles.fieldLeft}>
@@ -46,7 +48,7 @@ function DurationField({ label, value, onChange, onCommit, description }: Durati
           keyboardType="number-pad"
           maxLength={3}
         />
-        <Text style={styles.fieldUnit}>min</Text>
+        <Text style={styles.fieldUnit}>{unit}</Text>
       </View>
     </View>
   );
@@ -94,12 +96,12 @@ export default function SettingsScreen() {
 
   const handleFactoryReset = () => {
     Alert.alert(
-      'Reset everything?',
-      'This will clear all challenges, groups, and settings.',
+      t(settings.language, 'factoryResetTitle'),
+      t(settings.language, 'factoryResetDesc'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t(settings.language, 'cancel'), style: 'cancel' },
         {
-          text: 'Reset',
+          text: t(settings.language, 'reset'),
           style: 'destructive',
           onPress: async () => {
             // Overwrite the known keys and drop challenge history in one shot. Avoids the
@@ -129,6 +131,8 @@ export default function SettingsScreen() {
     saveSettings(DEFAULT_SETTINGS);
   };
 
+  const lang: Language = settings.language;
+
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView
@@ -136,41 +140,44 @@ export default function SettingsScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView>
-          <Text style={styles.heading}>Settings</Text>
+          <Text style={styles.heading}>{t(lang, 'settings')}</Text>
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Timer Durations</Text>
+            <Text style={styles.sectionTitle}>{t(lang, 'timerDurations')}</Text>
             <DurationField
-              label="Work"
+              label={t(lang, 'work')}
               value={work}
               onChange={setWork}
               onCommit={commitWork}
-              description="Focus session length"
+              description={t(lang, 'workDesc')}
+              unit={t(lang, 'minutes')}
             />
             <View style={styles.divider} />
             <DurationField
-              label="Short Break"
+              label={t(lang, 'shortBreakSetting')}
               value={shortBreak}
               onChange={setShortBreak}
               onCommit={commitShortBreak}
-              description="Break after each session"
+              description={t(lang, 'shortBreakDesc')}
+              unit={t(lang, 'minutes')}
             />
             <View style={styles.divider} />
             <DurationField
-              label="Long Break"
+              label={t(lang, 'longBreakSetting')}
               value={longBreak}
               onChange={setLongBreak}
               onCommit={commitLongBreak}
-              description="Break after every 4 sessions"
+              description={t(lang, 'longBreakDesc')}
+              unit={t(lang, 'minutes')}
             />
           </View>
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Behaviour</Text>
+            <Text style={styles.sectionTitle}>{t(lang, 'behaviour')}</Text>
             <View style={styles.field}>
               <View style={styles.fieldLeft}>
-                <Text style={styles.fieldLabel}>Auto-start</Text>
-                <Text style={styles.fieldDesc}>Start next session automatically</Text>
+                <Text style={styles.fieldLabel}>{t(lang, 'autoStart')}</Text>
+                <Text style={styles.fieldDesc}>{t(lang, 'autoStartDesc')}</Text>
               </View>
               <Switch
                 value={settings.autoStart}
@@ -182,8 +189,8 @@ export default function SettingsScreen() {
             <View style={styles.divider} />
             <View style={styles.field}>
               <View style={styles.fieldLeft}>
-                <Text style={styles.fieldLabel}>Always-on notification</Text>
-                <Text style={styles.fieldDesc}>Keep notification visible between sessions</Text>
+                <Text style={styles.fieldLabel}>{t(lang, 'persistentNotif')}</Text>
+                <Text style={styles.fieldDesc}>{t(lang, 'persistentNotifDesc')}</Text>
               </View>
               <Switch
                 value={settings.persistentNotification}
@@ -195,8 +202,8 @@ export default function SettingsScreen() {
             <View style={styles.divider} />
             <View style={styles.field}>
               <View style={styles.fieldLeft}>
-                <Text style={styles.fieldLabel}>Insistent alarm</Text>
-                <Text style={styles.fieldDesc}>Keep sounding and flashing until you dismiss the alert</Text>
+                <Text style={styles.fieldLabel}>{t(lang, 'insistentAlarm')}</Text>
+                <Text style={styles.fieldDesc}>{t(lang, 'insistentAlarmDesc')}</Text>
               </View>
               <Switch
                 value={settings.insistentAlarm}
@@ -208,8 +215,8 @@ export default function SettingsScreen() {
             <View style={styles.divider} />
             <View style={styles.field}>
               <View style={styles.fieldLeft}>
-                <Text style={styles.fieldLabel}>Challenge on timer</Text>
-                <Text style={styles.fieldDesc}>Show the break challenge on the timer screen instead of a separate view</Text>
+                <Text style={styles.fieldLabel}>{t(lang, 'inlineChallenge')}</Text>
+                <Text style={styles.fieldDesc}>{t(lang, 'inlineChallengeDesc')}</Text>
               </View>
               <Switch
                 value={settings.inlineChallenge}
@@ -221,8 +228,8 @@ export default function SettingsScreen() {
             <View style={styles.divider} />
             <View style={styles.field}>
               <View style={styles.fieldLeft}>
-                <Text style={styles.fieldLabel}>Diverse challenges</Text>
-                <Text style={styles.fieldDesc}>Bias next challenge toward a different group</Text>
+                <Text style={styles.fieldLabel}>{t(lang, 'diverseChallenges')}</Text>
+                <Text style={styles.fieldDesc}>{t(lang, 'diverseChallengesDesc')}</Text>
               </View>
               <Switch
                 value={settings.diverseGroups}
@@ -233,26 +240,43 @@ export default function SettingsScreen() {
             </View>
           </View>
 
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>{t(lang, 'language')}</Text>
+            <View style={styles.langRow}>
+              {([['en', 'English'], ['pl', 'Polski']] as const).map(([code, label]) => (
+                <TouchableOpacity
+                  key={code}
+                  style={[styles.langPill, lang === code && styles.langPillActive]}
+                  onPress={() => { persist({ language: code }); }}
+                >
+                  <Text style={[styles.langPillText, lang === code && styles.langPillTextActive]}>
+                    {label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+
           <TouchableOpacity style={styles.resetBtn} onPress={handleReset}>
-            <Text style={styles.resetBtnText}>Reset to defaults</Text>
+            <Text style={styles.resetBtnText}>{t(lang, 'resetDefaults')}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.resetBtn, { marginTop: 12 }]}
             onPress={() =>
               Alert.alert(
-                'Clear challenge history?',
-                'Resets group diversity and recent challenge tracking. Your challenges are not affected.',
+                t(lang, 'clearHistoryTitle'),
+                t(lang, 'clearHistoryDesc'),
                 [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Clear', style: 'destructive', onPress: () => clearChallengeHistory() },
+                  { text: t(lang, 'cancel'), style: 'cancel' },
+                  { text: t(lang, 'clear'), style: 'destructive', onPress: () => clearChallengeHistory() },
                 ]
               )
             }
           >
-            <Text style={styles.resetBtnText}>Clear challenge history</Text>
+            <Text style={styles.resetBtnText}>{t(lang, 'clearHistory')}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.factoryResetBtn} onPress={handleFactoryReset}>
-            <Text style={styles.factoryResetBtnText}>Clear all data</Text>
+            <Text style={styles.factoryResetBtnText}>{t(lang, 'clearAllData')}</Text>
           </TouchableOpacity>
           <Text style={styles.version}>v{Constants.expoConfig?.version}</Text>
         </ScrollView>
@@ -315,6 +339,28 @@ const styles = StyleSheet.create({
     borderColor: '#FFCDD2',
   },
   fieldUnit: { fontSize: 14, color: '#aaa' },
+  langRow: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 16,
+  },
+  langPill: {
+    flex: 1,
+    borderRadius: 12,
+    paddingVertical: 11,
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: '#DDD',
+    backgroundColor: '#F5F5F5',
+  },
+  langPillActive: {
+    borderColor: '#E53935',
+    backgroundColor: '#FFF5F5',
+  },
+  langPillText: { fontSize: 15, fontWeight: '600', color: '#888' },
+  langPillTextActive: { color: '#E53935' },
   divider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: '#F0F0F0',

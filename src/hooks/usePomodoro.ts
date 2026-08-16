@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications';
 import { Audio } from 'expo-av';
 import { SessionType, Settings } from '../types';
 import { saveTimerState, loadTimerState } from '../storage/storage';
+import { t, Language } from '../i18n';
 import { CHANNEL_WORK, CHANNEL_BREAK } from '../../App';
 
 const soundAssets = {
@@ -63,27 +64,28 @@ function sessionDuration(type: SessionType, settings: Settings): number {
   }
 }
 
-function sessionLabel(type: SessionType): string {
-  switch (type) {
-    case 'work':      return 'Work session complete! Time for a break.';
-    case 'shortBreak':
-    case 'longBreak': return 'Break over! Back to work.';
-  }
+function sessionLabel(type: SessionType, lang: Language): string {
+  return type === 'work' ? t(lang, 'workComplete') : t(lang, 'breakOver');
 }
 
 async function cancelScheduledNotifications() {
   await Notifications.cancelAllScheduledNotificationsAsync();
 }
 
-async function scheduleEndNotification(title: string, body: string, fireAt: Date, sessionType: SessionType, insistent: boolean) {
+async function scheduleEndNotification(title: string, body: string, fireAt: Date, sessionType: SessionType, insistent: boolean, lang: Language) {
   const channelId = sessionType === 'work' ? CHANNEL_WORK : CHANNEL_BREAK;
   const sound = sessionType === 'work' ? 'ding2.wav' : 'ding.wav';
   await cancelScheduledNotifications();
   if (Platform.OS === 'android' && NativeModules.AlarmSound) {
     // On Android, AlarmService handles the notification — skip expo-notifications to avoid duplicates.
     // Pass isBreak explicitly so the native side never has to sniff the (localizable) body text.
-    // The insistent flag is snapshotted here (schedule time) — AlarmService can't ask JS at fire time.
-    NativeModules.AlarmSound.scheduleAlarm(fireAt.getTime(), title, body, sound, sessionType !== 'work', insistent);
+    // The insistent flag and all localized strings (incl. AlarmActivity's headline/Dismiss) are
+    // snapshotted here (schedule time) — AlarmService can't ask JS at fire time.
+    const headline = sessionType === 'work' ? t(lang, 'alarmHeadlineWork') : t(lang, 'alarmHeadlineBreak');
+    NativeModules.AlarmSound.scheduleAlarm(
+      fireAt.getTime(), title, body, sound, sessionType !== 'work', insistent,
+      headline, t(lang, 'dismiss')
+    );
   } else {
     await Notifications.scheduleNotificationAsync({
       content: { title, body, sound },
@@ -107,18 +109,18 @@ function stopInsistentAlarm() {
   }
 }
 
-function sessionCountdownLabel(type: SessionType): string {
+function sessionCountdownLabel(type: SessionType, lang: Language): string {
   switch (type) {
-    case 'work':       return 'Work session';
-    case 'shortBreak': return 'Short break';
-    case 'longBreak':  return 'Long break';
+    case 'work':       return t(lang, 'countdownWork');
+    case 'shortBreak': return t(lang, 'countdownShortBreak');
+    case 'longBreak':  return t(lang, 'countdownLongBreak');
   }
 }
 
-function showCountdownNotification(endTimeMs: number, totalDurationMs: number, sessionType: SessionType) {
+function showCountdownNotification(endTimeMs: number, totalDurationMs: number, sessionType: SessionType, lang: Language) {
   if (Platform.OS === 'android' && NativeModules.AlarmSound) {
     NativeModules.AlarmSound.showCountdownNotification(
-      endTimeMs, totalDurationMs, sessionCountdownLabel(sessionType), sessionType !== 'work'
+      endTimeMs, totalDurationMs, sessionCountdownLabel(sessionType, lang), sessionType !== 'work'
     );
   }
 }
@@ -243,8 +245,8 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
       playSound(current === 'work' ? 'work' : 'break', current === 'work' ? soundAssets.work : soundAssets.break);
       Notifications.scheduleNotificationAsync({
         content: {
-          title: 'Pomodoro',
-          body: sessionLabel(current),
+          title: t(settingsRef.current.language, 'notifTitle'),
+          body: sessionLabel(current, settingsRef.current.language),
           sound: current === 'work' ? 'ding2.wav' : 'ding.wav',
         },
         trigger: null,
@@ -272,7 +274,7 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
     }
 
     if (settingsRef.current.persistentNotification && !autoStart) {
-      showIdleNotification(sessionCountdownLabel(nextType), formatDuration(nextDuration), nextType !== 'work');
+      showIdleNotification(sessionCountdownLabel(nextType, settingsRef.current.language), formatDuration(nextDuration), nextType !== 'work');
     }
 
     // Force a false→true transition so the isRunning effect always re-fires when auto-starting.
@@ -305,13 +307,14 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
       }
       // Schedule notification at the exact end time
       scheduleEndNotification(
-        'Pomodoro',
-        sessionLabel(sessionTypeRef.current),
+        t(settingsRef.current.language, 'notifTitle'),
+        sessionLabel(sessionTypeRef.current, settingsRef.current.language),
         new Date(endTimeRef.current),
         sessionTypeRef.current,
-        settingsRef.current.insistentAlarm
+        settingsRef.current.insistentAlarm,
+        settingsRef.current.language
       );
-      showCountdownNotification(endTimeRef.current, sessionDuration(sessionTypeRef.current, settingsRef.current) * 1000, sessionTypeRef.current);
+      showCountdownNotification(endTimeRef.current, sessionDuration(sessionTypeRef.current, settingsRef.current) * 1000, sessionTypeRef.current, settingsRef.current.language);
       intervalRef.current = setInterval(tick, 500);
     } else {
       if (intervalRef.current) {
@@ -341,7 +344,7 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
     if (isRunningRef.current) return;
     if (settings.persistentNotification) {
       const dur = sessionDuration(sessionTypeRef.current, settingsRef.current);
-      showIdleNotification(sessionCountdownLabel(sessionTypeRef.current), formatDuration(dur), sessionTypeRef.current !== 'work');
+      showIdleNotification(sessionCountdownLabel(sessionTypeRef.current, settingsRef.current.language), formatDuration(dur), sessionTypeRef.current !== 'work');
     } else {
       cancelCountdownNotification();
     }
@@ -400,7 +403,7 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
     const dur = sessionDuration(sessionTypeRef.current, settingsRef.current);
     setTimeRemaining(dur);
     if (settingsRef.current.persistentNotification) {
-      showIdleNotification(sessionCountdownLabel(sessionTypeRef.current), formatDuration(dur), sessionTypeRef.current !== 'work');
+      showIdleNotification(sessionCountdownLabel(sessionTypeRef.current, settingsRef.current.language), formatDuration(dur), sessionTypeRef.current !== 'work');
     } else {
       cancelCountdownNotification();
     }
@@ -427,13 +430,14 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
     if (isRunningRef.current) {
       endTimeRef.current = Date.now() + clamped * 1000;
       scheduleEndNotification(
-        'Pomodoro',
-        sessionLabel(sessionTypeRef.current),
+        t(settingsRef.current.language, 'notifTitle'),
+        sessionLabel(sessionTypeRef.current, settingsRef.current.language),
         new Date(endTimeRef.current),
         sessionTypeRef.current,
-        settingsRef.current.insistentAlarm
+        settingsRef.current.insistentAlarm,
+        settingsRef.current.language
       );
-      showCountdownNotification(endTimeRef.current, sessionDuration(sessionTypeRef.current, settingsRef.current) * 1000, sessionTypeRef.current);
+      showCountdownNotification(endTimeRef.current, sessionDuration(sessionTypeRef.current, settingsRef.current) * 1000, sessionTypeRef.current, settingsRef.current.language);
     } else {
       endTimeRef.current = null;
     }
@@ -464,7 +468,7 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
     const dur = sessionDuration(prev.sessionType, settingsRef.current);
     setTimeRemaining(dur);
     if (settingsRef.current.persistentNotification) {
-      showIdleNotification(sessionCountdownLabel(prev.sessionType), formatDuration(dur), prev.sessionType !== 'work');
+      showIdleNotification(sessionCountdownLabel(prev.sessionType, settingsRef.current.language), formatDuration(dur), prev.sessionType !== 'work');
     } else {
       cancelCountdownNotification();
     }

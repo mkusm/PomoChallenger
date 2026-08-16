@@ -9,6 +9,7 @@ export interface Settings {
   diverseGroups: boolean;
   insistentAlarm: boolean;
   inlineChallenge: boolean;
+  language: 'en' | 'pl';
 }
 
 export interface PomodoroState {
@@ -27,11 +28,7 @@ export interface Challenge {
 
 export const CHALLENGE_TAGS = ['long-break-only', 'short-break-only', 'once-a-day'] as const;
 export type ChallengeTag = typeof CHALLENGE_TAGS[number];
-export const TAG_LABELS: Record<ChallengeTag, string> = {
-  'long-break-only': 'Long break',
-  'short-break-only': 'Short break',
-  'once-a-day': 'Once/day',
-};
+// Tag display names live in src/i18n (tagLabel) so they follow the language setting.
 export const TAG_COLORS: Record<ChallengeTag, string> = {
   'long-break-only': '#1E88E5',
   'short-break-only': '#43A047',
@@ -47,6 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
   diverseGroups: true,
   insistentAlarm: false,
   inlineChallenge: false,
+  language: 'en',
 };
 
 export const DEFAULT_GROUPS: string[] = ['Fitness', 'Home'];
