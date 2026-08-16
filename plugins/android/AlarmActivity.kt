@@ -1,11 +1,13 @@
 package PACKAGE_NAME
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
@@ -23,6 +25,10 @@ import android.widget.TextView
 
 class AlarmActivity : Activity() {
   private var player: MediaPlayer? = null
+  private var pulseAnimator: ValueAnimator? = null
+  private val handler = Handler(Looper.getMainLooper())
+  private var insistent = false
+  private var skipSound = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -43,6 +49,11 @@ class AlarmActivity : Activity() {
     // Session type and sound are passed explicitly by AlarmService (no body-text sniffing).
     val isBreak = intent.getBooleanExtra("isBreak", false)
     val sound = intent.getStringExtra("sound") ?: if (isBreak) "ding.wav" else "ding2.wav"
+    insistent = intent.getBooleanExtra("insistent", false)
+    // skipSound is true when screen was unlocked at alarm time — the notification channel owns
+    // the audio (looping via FLAG_INSISTENT in insistent mode), so this activity must not play.
+    skipSound = intent.getBooleanExtra("skipSound", false)
+    val sessionColor = Color.parseColor(if (isBreak) "#43A047" else "#E53935")
     val dp = resources.displayMetrics.density
 
     // ── Root layout ──────────────────────────────────────────────────────────
@@ -81,30 +92,90 @@ class AlarmActivity : Activity() {
       )
     })
 
+    // ── Dismiss button (insistent mode only) — white pill like the Timer screen's ──
+    if (insistent) {
+      root.addView(TextView(this).apply {
+        text = "Dismiss"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        setTextColor(Color.parseColor("#333333"))
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        background = GradientDrawable().also {
+          it.cornerRadius = 50 * dp
+          it.setColor(Color.WHITE)
+        }
+        setPadding((60 * dp).toInt(), (16 * dp).toInt(), (60 * dp).toInt(), (16 * dp).toInt())
+        layoutParams = LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).also { it.topMargin = (40 * dp).toInt() }
+        setOnClickListener { dismissAlarm() }
+      })
+    }
+
     setContentView(root)
 
-    // skipSound is true when screen was unlocked at alarm time — the notification channel
-    // already played the sound, so AlarmActivity should not play a second one.
-    val skipSound = intent.getBooleanExtra("skipSound", false)
-    if (skipSound) {
+    if (insistent) {
+      // Escalate until the user dismisses: looping sound + repeating vibration (unless the
+      // notification channel owns them), and a background pulse toward the session color.
+      if (!skipSound) {
+        playAlarmSound(sound, looping = true)
+        AlarmSoundModule.startRepeatingVibration(this)
+      }
+      pulseAnimator = ValueAnimator.ofArgb(Color.parseColor("#121212"), sessionColor).apply {
+        duration = 650
+        repeatMode = ValueAnimator.REVERSE
+        repeatCount = ValueAnimator.INFINITE
+        addUpdateListener { a -> root.setBackgroundColor(a.animatedValue as Int) }
+        start()
+      }
+      handler.postDelayed({ timeoutStop() }, AlarmSoundModule.INSISTENT_TIMEOUT_MS)
+    } else if (skipSound) {
       // No sound to wait for — dismiss immediately
       dismissAlarm()
     } else {
-      playAlarmSound(sound)
+      playAlarmSound(sound, looping = false)
       // Fallback auto-dismiss after 5 s in case sound completion never fires
-      Handler(Looper.getMainLooper()).postDelayed({ if (!isFinishing) dismissAlarm() }, 5_000)
+      handler.postDelayed({ if (!isFinishing) dismissAlarm() }, 5_000)
+    }
+  }
+
+  // Stop every escalation mechanism; safe to call repeatedly.
+  private fun stopEscalation() {
+    handler.removeCallbacksAndMessages(null)
+    pulseAnimator?.cancel()
+    pulseAnimator = null
+    AlarmSoundModule.stopVibration(this)
+    player?.let { p ->
+      try { p.stop() } catch (_: Exception) {}
+      p.release()
+    }
+    player = null
+  }
+
+  // Safety timeout: stop the noise but keep the activity + notification so the user still sees
+  // what happened, and let the screen sleep again.
+  private fun timeoutStop() {
+    stopEscalation()
+    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    // FSI path: this activity owns the service lifecycle, so stop it (releases the wakelock and
+    // removes the silent FGS notification). On the skipSound path AlarmService runs its own
+    // timeout to quiet the channel loop — leave it alone.
+    if (!skipSound) {
+      stopService(Intent(this, AlarmService::class.java))
     }
   }
 
   private fun dismissAlarm() {
-    // Cancel the alarm notification so it doesn't linger in the shade
+    stopEscalation()
+    // Cancel the alarm notification so it doesn't linger in the shade (in insistent mode this is
+    // also what stops the OS channel loop on the unlocked path)
     (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
       .cancel(AlarmService.ALARM_NOTIF_ID)
     stopService(Intent(this, AlarmService::class.java))
     finish()
   }
 
-  private fun playAlarmSound(fileName: String) {
+  private fun playAlarmSound(fileName: String, looping: Boolean) {
     try {
       val resId = resources.getIdentifier(
         fileName.substringBeforeLast('.'), "raw", packageName
@@ -118,21 +189,45 @@ class AlarmActivity : Activity() {
             .build()
         )
         setDataSource(this@AlarmActivity, Uri.parse("android.resource://$packageName/$resId"))
+        isLooping = looping
         prepare()
         start()
-        setOnCompletionListener { release(); player = null; runOnUiThread { dismissAlarm() } }
+        if (!looping) {
+          setOnCompletionListener { release(); player = null; runOnUiThread { dismissAlarm() } }
+        }
       }
     } catch (e: Exception) {
-      // Sound failed to load — dismiss immediately so UI doesn't get stuck
       Log.w("Pomo", "AlarmActivity sound failed", e)
+      // In insistent mode vibration + pulse still escalate and the user has a Dismiss button;
+      // otherwise there is nothing left to wait for.
+      if (!looping) dismissAlarm()
+    }
+  }
+
+  @Deprecated("Deprecated in Java")
+  override fun onBackPressed() {
+    if (insistent) {
+      // Back-gesture escape counts as a dismiss — never leave sound looping headless.
       dismissAlarm()
+      return
+    }
+    @Suppress("DEPRECATION")
+    super.onBackPressed()
+  }
+
+  override fun onPause() {
+    super.onPause()
+    // User may be leaving via home/recents — stop the physical annoyances that make no sense
+    // off-screen. A looping sound (FSI path) keeps going until timeout/dismiss.
+    if (insistent) {
+      AlarmSoundModule.stopVibration(this)
+      pulseAnimator?.cancel()
     }
   }
 
   override fun onDestroy() {
     super.onDestroy()
-    player?.release()
-    player = null
+    stopEscalation()
     AlarmService.wakeLock?.let { if (it.isHeld) it.release() }
     AlarmService.wakeLock = null
   }

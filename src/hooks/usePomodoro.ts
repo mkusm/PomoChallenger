@@ -48,6 +48,7 @@ interface UsePomodoroReturn {
   skip: () => void;
   seekTo: (seconds: number) => void;
   scrubTo: (seconds: number) => void;
+  stopAlarm: () => void;
 }
 
 function sessionDuration(type: SessionType, settings: Settings): number {
@@ -70,14 +71,15 @@ async function cancelScheduledNotifications() {
   await Notifications.cancelAllScheduledNotificationsAsync();
 }
 
-async function scheduleEndNotification(title: string, body: string, fireAt: Date, sessionType: SessionType) {
+async function scheduleEndNotification(title: string, body: string, fireAt: Date, sessionType: SessionType, insistent: boolean) {
   const channelId = sessionType === 'work' ? CHANNEL_WORK : CHANNEL_BREAK;
   const sound = sessionType === 'work' ? 'ding2.wav' : 'ding.wav';
   await cancelScheduledNotifications();
   if (Platform.OS === 'android' && NativeModules.AlarmSound) {
     // On Android, AlarmService handles the notification — skip expo-notifications to avoid duplicates.
     // Pass isBreak explicitly so the native side never has to sniff the (localizable) body text.
-    NativeModules.AlarmSound.scheduleAlarm(fireAt.getTime(), title, body, sound, sessionType !== 'work');
+    // The insistent flag is snapshotted here (schedule time) — AlarmService can't ask JS at fire time.
+    NativeModules.AlarmSound.scheduleAlarm(fireAt.getTime(), title, body, sound, sessionType !== 'work', insistent);
   } else {
     await Notifications.scheduleNotificationAsync({
       content: { title, body, sound },
@@ -89,6 +91,15 @@ async function scheduleEndNotification(title: string, body: string, fireAt: Date
 function cancelAlarmActivity() {
   if (Platform.OS === 'android' && NativeModules.AlarmSound) {
     NativeModules.AlarmSound.cancelAlarm();
+  }
+}
+
+// Stop a looping insistent alarm (no-op when nothing is looping). Deliberately NOT part of
+// cancelAlarm(): advanceSession cancels the pending alarm at the same instant the native side
+// starts playing, so tying them together would kill the insistent sound as soon as it began.
+function stopInsistentAlarm() {
+  if (Platform.OS === 'android' && NativeModules.AlarmSound?.stopInsistent) {
+    NativeModules.AlarmSound.stopInsistent();
   }
 }
 
@@ -286,7 +297,8 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
         'Pomodoro',
         sessionLabel(sessionTypeRef.current),
         new Date(endTimeRef.current),
-        sessionTypeRef.current
+        sessionTypeRef.current,
+        settingsRef.current.insistentAlarm
       );
       showCountdownNotification(endTimeRef.current, sessionDuration(sessionTypeRef.current, settingsRef.current) * 1000, sessionTypeRef.current);
       intervalRef.current = setInterval(tick, 500);
@@ -341,11 +353,13 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
   const startRef = useRef<(() => void) | null>(null);
 
   const start = useCallback(() => {
+    stopInsistentAlarm();
     // endTimeRef is set fresh in the isRunning effect
     setIsRunning(true);
   }, []);
 
   const pause = useCallback(() => {
+    stopInsistentAlarm();
     // Save remaining time so resume continues from where we left off
     if (endTimeRef.current) {
       const remaining = Math.ceil((endTimeRef.current - Date.now()) / 1000);
@@ -369,6 +383,7 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
   }, []);
 
   const reset = useCallback(() => {
+    stopInsistentAlarm();
     endTimeRef.current = null;
     setIsRunning(false);
     const dur = sessionDuration(sessionTypeRef.current, settingsRef.current);
@@ -381,6 +396,7 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
   }, []);
 
   const skip = useCallback(() => {
+    stopInsistentAlarm();
     endTimeRef.current = null;
     setIsRunning(false);
     advanceSessionRef.current(false);
@@ -403,7 +419,8 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
         'Pomodoro',
         sessionLabel(sessionTypeRef.current),
         new Date(endTimeRef.current),
-        sessionTypeRef.current
+        sessionTypeRef.current,
+        settingsRef.current.insistentAlarm
       );
       showCountdownNotification(endTimeRef.current, sessionDuration(sessionTypeRef.current, settingsRef.current) * 1000, sessionTypeRef.current);
     } else {
@@ -416,5 +433,8 @@ export function usePomodoro({ settings, onBreakStart }: UsePomodoroOptions): Use
 
   const totalDuration = sessionDuration(sessionType, settingsRef.current);
 
-  return { sessionType, timeRemaining, isRunning, completedPomodoros, sessionDurationSeconds: totalDuration, start, pause, reset, skip, seekTo, scrubTo };
+  // Lets the session-end UI (break-challenge modal) end an insistent loop explicitly.
+  const stopAlarm = useCallback(() => { stopInsistentAlarm(); }, []);
+
+  return { sessionType, timeRemaining, isRunning, completedPomodoros, sessionDurationSeconds: totalDuration, start, pause, reset, skip, seekTo, scrubTo, stopAlarm };
 }

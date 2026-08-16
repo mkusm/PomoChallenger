@@ -9,6 +9,11 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.Log
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -29,11 +34,41 @@ class AlarmSoundModule(private val ctx: ReactApplicationContext) : ReactContextB
   }
 
   private var player: MediaPlayer? = null
+  private val insistentHandler = Handler(Looper.getMainLooper())
 
   companion object {
     private const val ALARM_REQUEST_CODE = 1001
     const val COUNTDOWN_NOTIF_ID = 9003
+    // Insistent-mode escalation, shared with AlarmActivity and AlarmService: hard safety cap so a
+    // phone left on a desk doesn't blare for an hour, and the repeating vibration waveform
+    // (two pulses, then a pause).
+    const val INSISTENT_TIMEOUT_MS = 60_000L
+    val VIBRATION_PATTERN = longArrayOf(0, 400, 300, 400, 1200)
     @Volatile var instance: AlarmSoundModule? = null
+
+    fun getVibrator(ctx: Context): Vibrator? =
+      if (Build.VERSION.SDK_INT >= 31) {
+        (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+      } else {
+        @Suppress("DEPRECATION")
+        ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+      }
+
+    fun startRepeatingVibration(ctx: Context) {
+      try {
+        val v = getVibrator(ctx) ?: return
+        if (Build.VERSION.SDK_INT >= 26) {
+          v.vibrate(VibrationEffect.createWaveform(VIBRATION_PATTERN, 0))
+        } else {
+          @Suppress("DEPRECATION")
+          v.vibrate(VIBRATION_PATTERN, 0)
+        }
+      } catch (e: Exception) { Log.w("Pomo", "startRepeatingVibration failed", e) }
+    }
+
+    fun stopVibration(ctx: Context) {
+      try { getVibrator(ctx)?.cancel() } catch (e: Exception) { Log.w("Pomo", "stopVibration failed", e) }
+    }
   }
 
   // Play the alarm sound immediately on STREAM_ALARM. Called by AlarmService when the app is in
@@ -61,16 +96,58 @@ class AlarmSoundModule(private val ctx: ReactApplicationContext) : ReactContextB
     } catch (e: Exception) { Log.w("Pomo", "play failed", e) }
   }
 
+  // Insistent variant of play(): loops the sound and repeats vibration until stopInsistent() or
+  // the shared hard timeout. Called by AlarmService when the app is in the foreground and the
+  // insistent flag was snapshotted at schedule time; JS stops it from the session-end UI.
+  fun playInsistent(fileName: String) {
+    try {
+      stopInsistent()
+      val resId = ctx.resources.getIdentifier(
+        fileName.substringBeforeLast('.'), "raw", ctx.packageName
+      )
+      if (resId == 0) return
+      player = MediaPlayer().apply {
+        setAudioAttributes(
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        )
+        setDataSource(ctx, Uri.parse("android.resource://${ctx.packageName}/$resId"))
+        isLooping = true
+        prepare()
+        start()
+      }
+      startRepeatingVibration(ctx)
+      insistentHandler.postDelayed({ stopInsistent() }, INSISTENT_TIMEOUT_MS)
+    } catch (e: Exception) { Log.w("Pomo", "playInsistent failed", e) }
+  }
+
+  // No-op when nothing is looping — safe to call defensively from every timer control.
+  @ReactMethod
+  fun stopInsistent() {
+    try {
+      insistentHandler.removeCallbacksAndMessages(null)
+      stopVibration(ctx)
+      player?.let { p ->
+        try { p.stop() } catch (_: Exception) {}
+        p.release()
+      }
+      player = null
+    } catch (e: Exception) { Log.w("Pomo", "stopInsistent failed", e) }
+  }
+
   // Schedule AlarmService via setAlarmClock() — uses getForegroundService() so the service
   // can start AlarmActivity even when the app is in the background (Android 10+ restriction bypass)
   @ReactMethod
-  fun scheduleAlarm(triggerAtMs: Double, title: String, body: String, sound: String, isBreak: Boolean) {
+  fun scheduleAlarm(triggerAtMs: Double, title: String, body: String, sound: String, isBreak: Boolean, insistent: Boolean) {
     try {
       val intent = Intent(ctx, AlarmService::class.java).apply {
         putExtra("title", title)
         putExtra("body", body)
         putExtra("sound", sound)
         putExtra("isBreak", isBreak)
+        putExtra("insistent", insistent)
       }
       val pi = if (Build.VERSION.SDK_INT >= 26) {
         PendingIntent.getForegroundService(

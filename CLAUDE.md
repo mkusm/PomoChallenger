@@ -74,6 +74,11 @@ Both `AlarmService` and `CountdownService` run as `foregroundServiceType="specia
 
 `AlarmActivity` auto-dismisses on sound completion, with a 5s fallback.
 
+**Insistent alarm** (`Settings.insistentAlarm`, off by default): escalates the end-of-session alert until explicitly dismissed, capped by `AlarmSoundModule.INSISTENT_TIMEOUT_MS` (60 s, shared across all paths). The flag is snapshotted at schedule time (passed as an intent extra through `scheduleAlarm` → `AlarmService` → `AlarmActivity`); toggling mid-session applies on the next schedule. Per path:
+- **Locked (FSI)**: `AlarmActivity` loops the sound, runs a repeating vibration (`AlarmSoundModule.VIBRATION_PATTERN`), pulses the background toward the session color, and shows a Dismiss pill instead of auto-dismissing. On timeout it stops the noise but keeps the activity + notification; back-gesture counts as dismiss.
+- **Unlocked background**: posts on the `pomo-*-5-insistent` channel pair (sound + vibration pattern, needed because `FLAG_INSISTENT` loops *channel* audio and existing channels are frozen) with `Notification.FLAG_INSISTENT`. The service stays alive to enforce the 60 s cap (re-posts the card without the flag); the notification's deleteIntent (`<pkg>.ALARM_DISMISSED` → `PomoBroadcastReceiver` → `stopService`) prevents the timeout from resurrecting a swiped-away card. Tapping opens `AlarmActivity` in pulse-only mode (`skipSound=true` — the channel owns audio).
+- **Foreground**: `AlarmService` calls `AlarmSoundModule.playInsistent()` (looping MediaPlayer + vibration, self-timeout). JS stops it via `stopInsistent()` from the hook's `stopAlarm()` (challenge-modal buttons) and defensively from start/pause/reset/skip. `stopInsistent` is deliberately *not* called from `cancelAlarm()` — `advanceSession` cancels the pending alarm at the same instant the sound starts, which would kill it immediately.
+
 ### Notification channels (`App.tsx`)
 
 Two channels created at startup: `CHANNEL_WORK` (`pomo-work-4`) and `CHANNEL_BREAK` (`pomo-break-4`). Both use `importance: MAX`, `bypassDnd: true`, `audioAttributes: { usage: ALARM }`.

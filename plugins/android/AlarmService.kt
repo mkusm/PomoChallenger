@@ -2,12 +2,15 @@ package PACKAGE_NAME
 
 import android.app.ActivityManager
 import android.app.KeyguardManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -23,13 +26,21 @@ class AlarmService : Service() {
     private const val FSI_CHANNEL_ID   = "pomo-alarm-fsi"      // IMPORTANCE_HIGH, silent — FSI when device is locked
     private const val WORK_CHANNEL_ID  = "pomo-work-4"         // IMPORTANCE_MAX, with sound — heads-up when unlocked
     private const val BREAK_CHANNEL_ID = "pomo-break-4"
+    // Insistent variants: same as work/break but with a vibration pattern, because FLAG_INSISTENT
+    // loops the *channel* sound/vibration and existing channel settings are frozen after creation.
+    private const val INSISTENT_WORK_CHANNEL_ID  = "pomo-work-5-insistent"
+    private const val INSISTENT_BREAK_CHANNEL_ID = "pomo-break-5-insistent"
     private const val SVC_NOTIF_ID     = 9001
     const val ALARM_NOTIF_ID           = 9002
   }
 
+  private val handler = Handler(Looper.getMainLooper())
+
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    // A new alarm supersedes any pending cleanup/timeout from a previous one.
+    handler.removeCallbacksAndMessages(null)
     // Must call startForeground() before any early return on Android 8+ — a getForegroundService()
     // PendingIntent requires startForeground() within 5 s or the system throws an exception.
     if (Build.VERSION.SDK_INT >= 26) {
@@ -60,6 +71,8 @@ class AlarmService : Service() {
     // Session type is passed explicitly (see usePomodoro) — never sniffed from the body text.
     val isBreak = intent?.getBooleanExtra("isBreak", false) ?: false
     val sound = intent?.getStringExtra("sound") ?: if (isBreak) "ding.wav" else "ding2.wav"
+    // Snapshotted at schedule time by JS — the JS engine may be frozen when this fires.
+    val insistent = intent?.getBooleanExtra("insistent", false) ?: false
 
     // AlarmService is the single end-of-session sound authority on Android; JS never plays (see
     // usePomodoro). This removes the JS-vs-native double-sound race: the countdown foreground-
@@ -68,7 +81,11 @@ class AlarmService : Service() {
     // If the app is in the foreground, play the sound in-process (JS shows the break UI but stays
     // silent) and stop — no full-screen activity or notification needed while the app is open.
     if (isAppInForeground()) {
-      AlarmSoundModule.instance?.play(sound)
+      if (insistent) {
+        AlarmSoundModule.instance?.playInsistent(sound)
+      } else {
+        AlarmSoundModule.instance?.play(sound)
+      }
       stopForeground(true)
       stopSelf()
       return START_NOT_STICKY
@@ -123,23 +140,67 @@ class AlarmService : Service() {
         putExtra("isBreak", isBreak)
         putExtra("sound", sound)
         putExtra("skipSound", !useFsiPath)
+        putExtra("insistent", insistent)
       },
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
-    val notifChannel = if (useFsiPath) FSI_CHANNEL_ID else if (isBreak) BREAK_CHANNEL_ID else WORK_CHANNEL_ID
+    // Insistent + no FSI: the OS loops the channel sound/vibration (FLAG_INSISTENT) until the
+    // notification goes away, so post on the insistent channel pair (created lazily below).
+    val insistentLoop = insistent && !useFsiPath
+    val notifChannel = when {
+      useFsiPath    -> FSI_CHANNEL_ID
+      insistentLoop -> if (isBreak) INSISTENT_BREAK_CHANNEL_ID else INSISTENT_WORK_CHANNEL_ID
+      else          -> if (isBreak) BREAK_CHANNEL_ID else WORK_CHANNEL_ID
+    }
+    if (insistentLoop && Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(notifChannel) == null) {
+      NotificationChannel(
+        notifChannel,
+        if (isBreak) "Break alarm (insistent)" else "Work alarm (insistent)",
+        NotificationManager.IMPORTANCE_MAX
+      ).also {
+        val resId = resources.getIdentifier(sound.substringBeforeLast('.'), "raw", packageName)
+        if (resId != 0) {
+          it.setSound(
+            Uri.parse("android.resource://$packageName/$resId"),
+            AudioAttributes.Builder()
+              .setUsage(AudioAttributes.USAGE_ALARM)
+              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+              .build()
+          )
+        }
+        it.enableVibration(true)
+        it.vibrationPattern = AlarmSoundModule.VIBRATION_PATTERN
+        it.setBypassDnd(true)
+        nm.createNotificationChannel(it)
+      }
+    }
 
-    val alarmNotif = NotificationCompat.Builder(this, notifChannel)
+    val builder = NotificationCompat.Builder(this, notifChannel)
       .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
       .setContentTitle(title)
       .setContentText(body)
       .setCategory(NotificationCompat.CATEGORY_ALARM)
       .setPriority(NotificationCompat.PRIORITY_MAX)
+      .setContentIntent(activityPi)
       .setFullScreenIntent(activityPi, true)
       // On the FSI path the activity dismisses the notification; otherwise let the user
       // swipe it away, since nothing else will remove it.
       .setOngoing(useFsiPath)
       .setAutoCancel(!useFsiPath)
-      .build()
+    if (insistentLoop) {
+      // Swiping the card away stops the OS loop; tell this service so its safety timeout
+      // doesn't re-post the dismissed notification.
+      builder.setDeleteIntent(
+        PendingIntent.getBroadcast(
+          this, 2,
+          Intent(this, PomoBroadcastReceiver::class.java).setAction("$packageName.ALARM_DISMISSED"),
+          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+      )
+    }
+    val alarmNotif = builder.build().also { n ->
+      if (insistentLoop) n.flags = n.flags or Notification.FLAG_INSISTENT
+    }
     nm.notify(ALARM_NOTIF_ID, alarmNotif)
     // Stop CountdownService (foreground service — nm.cancel won't remove its notification)
     CountdownService.instance?.cancel()
@@ -147,22 +208,52 @@ class AlarmService : Service() {
 
     // On the FSI path, AlarmActivity plays the sound and stops this service when it dismisses.
     if (!useFsiPath) {
-      // No full-screen activity will run — the notification channel plays the sound. Release the
-      // wakelock and stop this foreground service shortly after the screen has woken; the alarm
-      // notification (a separate id) stays in the shade.
-      Handler(Looper.getMainLooper()).postDelayed({
-        try {
-          wakeLock?.let { if (it.isHeld) it.release() }
-          wakeLock = null
+      if (insistentLoop) {
+        // The OS loops channel audio until the notification goes away (swipe, tap, or Dismiss in
+        // AlarmActivity). Release the wakelock once the screen is awake, but keep the service
+        // alive to enforce the hard cap: re-post the same card without FLAG_INSISTENT (silently,
+        // and without the FSI so a since-locked phone doesn't get a surprise full-screen launch).
+        handler.postDelayed({ releaseWakeLock() }, 3000)
+        handler.postDelayed({
+          try {
+            if (nm.activeNotifications.any { it.id == ALARM_NOTIF_ID }) {
+              builder.setOnlyAlertOnce(true).setFullScreenIntent(null, false)
+              nm.notify(ALARM_NOTIF_ID, builder.build())
+            }
+          } catch (e: Exception) { Log.w("Pomo", "insistent timeout failed", e) }
           stopForeground(STOP_FOREGROUND_REMOVE)
           stopSelf()
-        } catch (e: Exception) {
-          Log.w("Pomo", "AlarmService cleanup failed", e)
-        }
-      }, 3000)
+        }, AlarmSoundModule.INSISTENT_TIMEOUT_MS)
+      } else {
+        // No full-screen activity will run — the notification channel plays the sound. Release the
+        // wakelock and stop this foreground service shortly after the screen has woken; the alarm
+        // notification (a separate id) stays in the shade.
+        handler.postDelayed({
+          try {
+            releaseWakeLock()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+          } catch (e: Exception) {
+            Log.w("Pomo", "AlarmService cleanup failed", e)
+          }
+        }, 3000)
+      }
     }
 
     return START_NOT_STICKY
+  }
+
+  private fun releaseWakeLock() {
+    wakeLock?.let { if (it.isHeld) it.release() }
+    wakeLock = null
+  }
+
+  override fun onDestroy() {
+    // Covers stopService() from AlarmActivity/PomoBroadcastReceiver and system kills alike:
+    // drop any pending timeout so a dismissed notification can't be re-posted.
+    handler.removeCallbacksAndMessages(null)
+    releaseWakeLock()
+    super.onDestroy()
   }
 
   private fun isAppInForeground(): Boolean {

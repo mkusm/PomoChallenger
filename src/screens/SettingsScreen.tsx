@@ -195,6 +195,19 @@ export default function SettingsScreen() {
             <View style={styles.divider} />
             <View style={styles.field}>
               <View style={styles.fieldLeft}>
+                <Text style={styles.fieldLabel}>Insistent alarm</Text>
+                <Text style={styles.fieldDesc}>Keep sounding and flashing until you dismiss the alert</Text>
+              </View>
+              <Switch
+                value={settings.insistentAlarm}
+                onValueChange={(v) => { persist({ insistentAlarm: v }); }}
+                trackColor={{ false: '#DDD', true: '#FFCDD2' }}
+                thumbColor={settings.insistentAlarm ? '#E53935' : '#fff'}
+              />
+            </View>
+            <View style={styles.divider} />
+            <View style={styles.field}>
+              <View style={styles.fieldLeft}>
                 <Text style={styles.fieldLabel}>Diverse challenges</Text>
                 <Text style={styles.fieldDesc}>Bias next challenge toward a different group</Text>
               </View>

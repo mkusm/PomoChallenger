@@ -118,7 +118,7 @@ export default function TimerScreen() {
     });
   }, [recordChallengeShown]);
 
-  const { sessionType, timeRemaining, isRunning, completedPomodoros, sessionDurationSeconds, start, pause, reset, skip, seekTo, scrubTo } =
+  const { sessionType, timeRemaining, isRunning, completedPomodoros, sessionDurationSeconds, start, pause, reset, skip, seekTo, scrubTo, stopAlarm } =
     usePomodoro({ settings, onBreakStart: handleBreakStart });
 
   useEffect(() => {
@@ -126,6 +126,8 @@ export default function TimerScreen() {
   }, [sessionType]);
 
   const handleSkipChallenge = () => {
+    // Interacting with the modal acknowledges the alert — end an insistent loop if one is running.
+    stopAlarm();
     const today = new Date().toISOString().slice(0, 10);
     const next = pickChallenge(challenges, {
       breakType: sessionType as 'shortBreak' | 'longBreak',
@@ -220,7 +222,7 @@ export default function TimerScreen() {
           <View style={styles.challengeActions}>
             <TouchableOpacity
               style={styles.challengeDoneBtn}
-              onPress={() => setChallengeModalVisible(false)}
+              onPress={() => { stopAlarm(); setChallengeModalVisible(false); }}
             >
               <Text style={styles.challengeDoneBtnText}>Done</Text>
             </TouchableOpacity>
