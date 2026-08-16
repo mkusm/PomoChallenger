@@ -115,10 +115,10 @@ class AlarmActivity : Activity() {
     setContentView(root)
 
     if (insistent) {
-      // Escalate until the user dismisses: looping sound + repeating vibration (unless the
-      // notification channel owns them), and a background pulse toward the session color.
+      // Escalate until the user dismisses: a ding every few seconds + repeating vibration (unless
+      // the notification channel owns them), and a background pulse toward the session color.
       if (!skipSound) {
-        playAlarmSound(sound, looping = true)
+        playAlarmSound(sound, repeating = true)
         AlarmSoundModule.startRepeatingVibration(this)
       }
       pulseAnimator = ValueAnimator.ofArgb(Color.parseColor("#121212"), sessionColor).apply {
@@ -133,7 +133,7 @@ class AlarmActivity : Activity() {
       // No sound to wait for — dismiss immediately
       dismissAlarm()
     } else {
-      playAlarmSound(sound, looping = false)
+      playAlarmSound(sound, repeating = false)
       // Fallback auto-dismiss after 5 s in case sound completion never fires
       handler.postDelayed({ if (!isFinishing) dismissAlarm() }, 5_000)
     }
@@ -175,7 +175,7 @@ class AlarmActivity : Activity() {
     finish()
   }
 
-  private fun playAlarmSound(fileName: String, looping: Boolean) {
+  private fun playAlarmSound(fileName: String, repeating: Boolean) {
     try {
       val resId = resources.getIdentifier(
         fileName.substringBeforeLast('.'), "raw", packageName
@@ -189,18 +189,30 @@ class AlarmActivity : Activity() {
             .build()
         )
         setDataSource(this@AlarmActivity, Uri.parse("android.resource://$packageName/$resId"))
-        isLooping = looping
         prepare()
         start()
-        if (!looping) {
+        if (!repeating) {
           setOnCompletionListener { release(); player = null; runOnUiThread { dismissAlarm() } }
         }
+      }
+      if (repeating) {
+        // One ding every few seconds — not a continuous loop. stopEscalation() clears this
+        // (shared handler) along with the safety timeout.
+        val reDing = object : Runnable {
+          override fun run() {
+            try {
+              player?.let { p -> if (!p.isPlaying) { p.seekTo(0); p.start() } }
+            } catch (e: Exception) { Log.w("Pomo", "AlarmActivity re-ding failed", e) }
+            handler.postDelayed(this, AlarmSoundModule.INSISTENT_REPEAT_MS)
+          }
+        }
+        handler.postDelayed(reDing, AlarmSoundModule.INSISTENT_REPEAT_MS)
       }
     } catch (e: Exception) {
       Log.w("Pomo", "AlarmActivity sound failed", e)
       // In insistent mode vibration + pulse still escalate and the user has a Dismiss button;
       // otherwise there is nothing left to wait for.
-      if (!looping) dismissAlarm()
+      if (!repeating) dismissAlarm()
     }
   }
 
@@ -218,7 +230,7 @@ class AlarmActivity : Activity() {
   override fun onPause() {
     super.onPause()
     // User may be leaving via home/recents — stop the physical annoyances that make no sense
-    // off-screen. A looping sound (FSI path) keeps going until timeout/dismiss.
+    // off-screen. The re-dinging sound (FSI path) keeps going until timeout/dismiss.
     if (insistent) {
       AlarmSoundModule.stopVibration(this)
       pulseAnimator?.cancel()

@@ -40,9 +40,10 @@ class AlarmSoundModule(private val ctx: ReactApplicationContext) : ReactContextB
     private const val ALARM_REQUEST_CODE = 1001
     const val COUNTDOWN_NOTIF_ID = 9003
     // Insistent-mode escalation, shared with AlarmActivity and AlarmService: hard safety cap so a
-    // phone left on a desk doesn't blare for an hour, and the repeating vibration waveform
-    // (two pulses, then a pause).
+    // phone left on a desk doesn't blare for an hour, the re-ding cadence (one ding, not a
+    // continuous loop), and the repeating vibration waveform (two pulses, then a pause).
     const val INSISTENT_TIMEOUT_MS = 60_000L
+    const val INSISTENT_REPEAT_MS = 5_000L
     val VIBRATION_PATTERN = longArrayOf(0, 400, 300, 400, 1200)
     @Volatile var instance: AlarmSoundModule? = null
 
@@ -96,9 +97,10 @@ class AlarmSoundModule(private val ctx: ReactApplicationContext) : ReactContextB
     } catch (e: Exception) { Log.w("Pomo", "play failed", e) }
   }
 
-  // Insistent variant of play(): loops the sound and repeats vibration until stopInsistent() or
-  // the shared hard timeout. Called by AlarmService when the app is in the foreground and the
-  // insistent flag was snapshotted at schedule time; JS stops it from the session-end UI.
+  // Insistent variant of play(): re-dings every INSISTENT_REPEAT_MS (not a continuous loop) and
+  // repeats vibration until stopInsistent() or the shared hard timeout. Called by AlarmService
+  // when the app is in the foreground and the insistent flag was snapshotted at schedule time;
+  // JS stops it from the session-end UI.
   fun playInsistent(fileName: String) {
     try {
       stopInsistent()
@@ -114,11 +116,19 @@ class AlarmSoundModule(private val ctx: ReactApplicationContext) : ReactContextB
             .build()
         )
         setDataSource(ctx, Uri.parse("android.resource://${ctx.packageName}/$resId"))
-        isLooping = true
         prepare()
         start()
       }
       startRepeatingVibration(ctx)
+      val reDing = object : Runnable {
+        override fun run() {
+          try {
+            player?.let { p -> if (!p.isPlaying) { p.seekTo(0); p.start() } }
+          } catch (e: Exception) { Log.w("Pomo", "insistent re-ding failed", e) }
+          insistentHandler.postDelayed(this, INSISTENT_REPEAT_MS)
+        }
+      }
+      insistentHandler.postDelayed(reDing, INSISTENT_REPEAT_MS)
       insistentHandler.postDelayed({ stopInsistent() }, INSISTENT_TIMEOUT_MS)
     } catch (e: Exception) { Log.w("Pomo", "playInsistent failed", e) }
   }

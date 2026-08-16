@@ -2,7 +2,6 @@ package PACKAGE_NAME
 
 import android.app.ActivityManager
 import android.app.KeyguardManager
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -144,15 +143,17 @@ class AlarmService : Service() {
       },
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
-    // Insistent + no FSI: the OS loops the channel sound/vibration (FLAG_INSISTENT) until the
-    // notification goes away, so post on the insistent channel pair (created lazily below).
-    val insistentLoop = insistent && !useFsiPath
+    // Insistent + no FSI: this service re-posts the notification every INSISTENT_REPEAT_MS —
+    // each post plays one channel ding + vibration pattern — until dismissal or the hard cap.
+    // Posted on the insistent channel pair (created lazily below), which adds the vibration
+    // pattern the frozen regular channels lack.
+    val insistentHeadsUp = insistent && !useFsiPath
     val notifChannel = when {
-      useFsiPath    -> FSI_CHANNEL_ID
-      insistentLoop -> if (isBreak) INSISTENT_BREAK_CHANNEL_ID else INSISTENT_WORK_CHANNEL_ID
-      else          -> if (isBreak) BREAK_CHANNEL_ID else WORK_CHANNEL_ID
+      useFsiPath        -> FSI_CHANNEL_ID
+      insistentHeadsUp  -> if (isBreak) INSISTENT_BREAK_CHANNEL_ID else INSISTENT_WORK_CHANNEL_ID
+      else              -> if (isBreak) BREAK_CHANNEL_ID else WORK_CHANNEL_ID
     }
-    if (insistentLoop && Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(notifChannel) == null) {
+    if (insistentHeadsUp && Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(notifChannel) == null) {
       NotificationChannel(
         notifChannel,
         if (isBreak) "Break alarm (insistent)" else "Work alarm (insistent)",
@@ -187,9 +188,8 @@ class AlarmService : Service() {
       // swipe it away, since nothing else will remove it.
       .setOngoing(useFsiPath)
       .setAutoCancel(!useFsiPath)
-    if (insistentLoop) {
-      // Swiping the card away stops the OS loop; tell this service so its safety timeout
-      // doesn't re-post the dismissed notification.
+    if (insistentHeadsUp) {
+      // Swiping the card away acknowledges the alarm; tell this service so it stops re-posting.
       builder.setDeleteIntent(
         PendingIntent.getBroadcast(
           this, 2,
@@ -198,29 +198,38 @@ class AlarmService : Service() {
         )
       )
     }
-    val alarmNotif = builder.build().also { n ->
-      if (insistentLoop) n.flags = n.flags or Notification.FLAG_INSISTENT
-    }
-    nm.notify(ALARM_NOTIF_ID, alarmNotif)
+    nm.notify(ALARM_NOTIF_ID, builder.build())
     // Stop CountdownService (foreground service — nm.cancel won't remove its notification)
     CountdownService.instance?.cancel()
       ?: nm.cancel(AlarmSoundModule.COUNTDOWN_NOTIF_ID)
 
     // On the FSI path, AlarmActivity plays the sound and stops this service when it dismisses.
     if (!useFsiPath) {
-      if (insistentLoop) {
-        // The OS loops channel audio until the notification goes away (swipe, tap, or Dismiss in
-        // AlarmActivity). Release the wakelock once the screen is awake, but keep the service
-        // alive to enforce the hard cap: re-post the same card without FLAG_INSISTENT (silently,
-        // and without the FSI so a since-locked phone doesn't get a surprise full-screen launch).
+      if (insistentHeadsUp) {
+        // Release the wakelock once the screen is awake, but keep the service alive: re-post the
+        // card every INSISTENT_REPEAT_MS so the channel dings again (one ding per post), until
+        // the user dismisses it (deleteIntent/AlarmActivity stop this service) or the hard cap.
+        // Strip the FSI from re-posts so a phone locked mid-window doesn't get surprise
+        // full-screen launches every cycle.
         handler.postDelayed({ releaseWakeLock() }, 3000)
-        handler.postDelayed({
-          try {
-            if (nm.activeNotifications.any { it.id == ALARM_NOTIF_ID }) {
-              builder.setOnlyAlertOnce(true).setFullScreenIntent(null, false)
+        builder.setFullScreenIntent(null, false)
+        val rePost = object : Runnable {
+          override fun run() {
+            try {
+              if (nm.activeNotifications.none { it.id == ALARM_NOTIF_ID }) {
+                // Dismissed but the deleteIntent hasn't reached us — stop instead of resurrecting.
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return
+              }
               nm.notify(ALARM_NOTIF_ID, builder.build())
-            }
-          } catch (e: Exception) { Log.w("Pomo", "insistent timeout failed", e) }
+            } catch (e: Exception) { Log.w("Pomo", "insistent re-post failed", e) }
+            handler.postDelayed(this, AlarmSoundModule.INSISTENT_REPEAT_MS)
+          }
+        }
+        handler.postDelayed(rePost, AlarmSoundModule.INSISTENT_REPEAT_MS)
+        handler.postDelayed({
+          // Hard cap: stop re-posting (onDestroy clears the runnable); the last card stays.
           stopForeground(STOP_FOREGROUND_REMOVE)
           stopSelf()
         }, AlarmSoundModule.INSISTENT_TIMEOUT_MS)
