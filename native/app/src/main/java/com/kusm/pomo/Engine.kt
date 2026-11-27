@@ -56,7 +56,7 @@ class Engine(private val ctx: Context) {
         // Re-arm after a process death; harmless if the same alarm is still pending. A past
         // endAt is left alone — that alarm is either in flight or catchUp() will deal with it.
         d.timer.endAt?.let {
-            if (it > now()) { AlarmScheduler.schedule(ctx, it); TimerService.sync(ctx, true) }
+            if (it > now()) { AlarmScheduler.schedule(ctx, it); TimerService.sync(ctx, true, null) }
         }
         Notifications.updateTimer(localizedContext(), d, now())
     }
@@ -76,8 +76,11 @@ class Engine(private val ctx: Context) {
         }
         if (new.settings.language != old.settings.language) Notifications.ensureChannels(localizedContext())
         if (new.timer != old.timer || new.settings != old.settings) {
-            TimerService.sync(ctx, new.timer.running)
-            Notifications.updateTimer(localizedContext(), new, now)
+            val lc = localizedContext()
+            val card = Notifications.timer(lc, new, now)
+            TimerService.sync(ctx, new.timer.running, card)
+            if (card != null) Notifications.post(lc, Notifications.TIMER_ID, card)
+            else ctx.getSystemService(android.app.NotificationManager::class.java).cancel(Notifications.TIMER_ID)
         }
     }
 

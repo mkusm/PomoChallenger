@@ -1,5 +1,6 @@
 package com.kusm.pomo.alarm
 
+import android.app.Notification
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -20,7 +21,7 @@ class TimerService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             val d = engine.data.value
-            if (!d.timer.running) return stop()
+            if (!d.timer.running) return stop(Notifications.timer(engine.localizedContext(), d, System.currentTimeMillis()))
             val now = System.currentTimeMillis()
             Notifications.updateTimer(engine.localizedContext(), d, now)
             // Wake just after the remaining time crosses the next whole second.
@@ -51,11 +52,23 @@ class TimerService : Service() {
         return START_STICKY
     }
 
-    /** Leave the notification in place (the Engine re-posts it as paused/idle, or removes it). */
-    fun stop() {
+    /**
+     * Stop, leaving [final] as the notification (or removing it when null).
+     *
+     * When a foreground service lets go of its notification, Android re-posts its own copy of it
+     * asynchronously — and that can land after a fresh notify() from us. So hand the service the
+     * final card first: whatever Android re-posts is then the paused/idle card, not a stale
+     * running one with its chronometer still ticking.
+     */
+    fun stop(final: Notification?) {
         handler.removeCallbacks(tick)
         instance = null
-        stopForeground(STOP_FOREGROUND_DETACH)
+        if (final != null) {
+            try { startForeground(Notifications.TIMER_ID, final) } catch (e: Exception) {
+                Log.w("Pomo", "Could not hand over final countdown card", e)
+            }
+        }
+        stopForeground(if (final != null) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
@@ -68,9 +81,12 @@ class TimerService : Service() {
     companion object {
         private var instance: TimerService? = null
 
-        /** Run exactly while a session is running. Call before posting the timer notification. */
-        fun sync(ctx: Context, running: Boolean) {
-            if (!running) { instance?.stop(); return }
+        /**
+         * Run exactly while a session is running. [current] is the timer notification for the
+         * new state; a stopping service leaves it in place.
+         */
+        fun sync(ctx: Context, running: Boolean, current: Notification?) {
+            if (!running) { instance?.stop(current); return }
             if (instance != null) return
             try { ctx.startForegroundService(Intent(ctx, TimerService::class.java)) } catch (e: Exception) {
                 // Not allowed from the background right now; the notification still shows, static.

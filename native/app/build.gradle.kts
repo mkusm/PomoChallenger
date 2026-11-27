@@ -60,6 +60,11 @@ android {
     }
 }
 
+// Robolectric needs Java 21 to emulate Android 16; the app itself still builds with Java 17.
+tasks.withType<Test>().configureEach {
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.05.00"))
     implementation("androidx.compose.ui:ui")
@@ -72,7 +77,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     // On-JVM tests of the real app: Robolectric runs the Android code, Roborazzi renders screenshots.
-    testImplementation("org.robolectric:robolectric:4.15.1")
+    testImplementation("org.robolectric:robolectric:4.16")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.43.1")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.43.1")
     testImplementation("androidx.test.ext:junit:1.2.1")
