@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_timer">Minutnik</string>
+    <string name="tab_challenges">Wyzwania</string>
+    <string name="tab_settings">Ustawienia</string>
+
+    <string name="session_focus">Koncentracja</string>
+    <string name="session_short_break">Krótka przerwa</string>
+    <string name="session_long_break">Długa przerwa</string>
+    <string name="start">Start</string>
+    <string name="pause">Pauza</string>
+    <string name="reset">Reset</string>
+    <string name="skip">Pomiń</string>
+    <string name="back">Cofnij</string>
+    <string name="break_challenge">Wyzwanie na przerwę</string>
+    <string name="done">Zrobione</string>
+    <string name="try_different">Spróbuj innego</string>
+    <string name="challenge">Wyzwanie</string>
+    <string name="tap_for_another">dotknij po inne</string>
+
+    <string name="work_complete">Sesja pracy zakończona! Czas na przerwę.</string>
+    <string name="break_over">Koniec przerwy! Wracaj do pracy.</string>
+    <string name="alarm_headline_work">Sesja koncentracji zakończona!</string>
+    <string name="alarm_headline_break">Koniec przerwy!</string>
+    <string name="dismiss">Wyłącz</string>
+    <string name="channel_timer">Minutnik</string>
+    <string name="channel_alarm">Alarm końca sesji</string>
+    <string name="fsi_title">Zezwól na alerty pełnoekranowe</string>
+    <string name="fsi_body">Aby pokazać alarm na ekranie blokady po zakończeniu minutnika, zezwól Pomo na wyświetlanie pełnoekranowych powiadomień.</string>
+    <string name="not_now">Nie teraz</string>
+    <string name="open_settings">Otwórz ustawienia</string>
+    <string name="notif_perm_title">Zezwól na powiadomienia</string>
+    <string name="notif_perm_body">Bez nich minutnik nadal zadzwoni, ale nie zobaczysz odliczania ani alertu.</string>
+    <string name="allow">Zezwól</string>
+
+    <string name="settings">Ustawienia</string>
+    <string name="timer_durations">Czasy minutnika</string>
+    <string name="work">Praca</string>
+    <string name="work_desc">Długość sesji koncentracji</string>
+    <string name="short_break_desc">Przerwa po każdej sesji</string>
+    <string name="long_break_desc">Przerwa co 4 sesje</string>
+    <string name="minutes">min</string>
+    <string name="behaviour">Zachowanie</string>
+    <string name="auto_start">Auto-start</string>
+    <string name="auto_start_desc">Automatycznie rozpoczynaj następną sesję</string>
+    <string name="persistent_notif">Stałe powiadomienie</string>
+    <string name="persistent_notif_desc">Powiadomienie widoczne między sesjami</string>
+    <string name="live_update">Powiadomienie na żywo</string>
+    <string name="live_update_desc">Android 16+: przypnij odliczanie do ekranu blokady i paska stanu zamiast własnego paska postępu</string>
+    <string name="live_update_perm_title">Zezwól na powiadomienia na żywo</string>
+    <string name="live_update_perm_body">Powiadomienia na żywo są wyłączone dla Pomo w ustawieniach systemu.</string>
+    <string name="insistent_alarm">Natarczywy alarm</string>
+    <string name="insistent_alarm_desc">Dzwoni i miga, dopóki nie wyłączysz alarmu</string>
+    <string name="inline_challenge">Wyzwanie na minutniku</string>
+    <string name="inline_challenge_desc">Pokazuj wyzwanie na ekranie minutnika zamiast osobnego widoku</string>
+    <string name="diverse_challenges">Różnorodne wyzwania</string>
+    <string name="diverse_challenges_desc">Preferuj wyzwanie z innej grupy</string>
+    <string name="language">Język</string>
+    <string name="permissions">Uprawnienia</string>
+    <string name="reset_defaults">Przywróć domyślne</string>
+    <string name="clear_history">Wyczyść historię wyzwań</string>
+    <string name="clear_history_title">Wyczyścić historię wyzwań?</string>
+    <string name="clear_history_desc">Resetuje różnorodność grup i śledzenie ostatnich wyzwań. Twoje wyzwania pozostaną bez zmian.</string>
+    <string name="clear">Wyczyść</string>
+    <string name="clear_all_data">Usuń wszystkie dane</string>
+    <string name="factory_reset_title">Zresetować wszystko?</string>
+    <string name="factory_reset_desc">Usunie to wszystkie wyzwania, grupy i ustawienia.</string>
+    <string name="cancel">Anuluj</string>
+
+    <string name="break_challenges">Wyzwania na przerwy</string>
+    <string name="add_group">Grupa</string>
+    <string name="add">Dodaj</string>
+    <string name="create">Utwórz</string>
+    <string name="save">Zapisz</string>
+    <string name="delete">Usuń</string>
+    <string name="new_group">Nowa grupa</string>
+    <string name="group_name_placeholder">Nazwa grupy…</string>
+    <string name="add_to_group">Dodaj do %1$s</string>
+    <string name="challenge_placeholder">Jakie wyzwanie?</string>
+    <string name="edit_challenge">Edytuj wyzwanie</string>
+    <string name="tags">Tagi</string>
+    <string name="delete_challenge_title">Usunąć wyzwanie?</string>
+    <string name="delete_group_title">Usunąć „%1$s”?</string>
+    <plurals name="delete_group_desc">
+        <item quantity="one">Usunie to też %d wyzwanie z tej grupy.</item>
+        <item quantity="few">Usunie to też %d wyzwania z tej grupy.</item>
+        <item quantity="many">Usunie to też %d wyzwań z tej grupy.</item>
+        <item quantity="other">Usunie to też %d wyzwania z tej grupy.</item>
+    </plurals>
+    <string name="empty_group">Ta grupa jest pusta.</string>
+    <string name="no_challenges_yet">Brak wyzwań</string>
+    <string name="no_groups_yet">Brak grup. Dotknij „+ Grupa”, aby utworzyć.</string>
+
+    <string name="tag_long_break">Długa przerwa</string>
+    <string name="tag_short_break">Krótka przerwa</string>
+    <string name="tag_once_per_day">Raz dziennie</string>
+</resources>
